@@ -80,8 +80,6 @@ const LIGHT_CONFIG = {
   positions: [
     [0, -6],
     [0, 6],
-    [-10, 0],
-    [10, 0],
   ] as const,
   bulbRadius: 0.2,
   bulbSegments: 10,
@@ -555,19 +553,92 @@ export function usePoliceStation(
   };
 
   const buildFloors = () => {
-    const floorGeo = new THREE.BoxGeometry(
-      C.POLICE_STATION_WIDTH,
-      C.POLICE_STATION_FLOOR_THICKNESS,
-      C.POLICE_STATION_DEPTH
-    );
-    addToDispose(floorGeo);
-    for (let i = 0; i < C.POLICE_STATION_FLOOR_COUNT; i += 1) {
-      const y = i * floorHeight + C.POLICE_STATION_FLOOR_THICKNESS / 2;
-      const floor = createMesh(floorGeo, materials.floorMat, {
-        position: [0, y, 0],
+    const addFloorSegment = (
+      width: number,
+      depth: number,
+      centerX: number,
+      centerZ: number,
+      centerY: number
+    ) => {
+      if (width <= 0 || depth <= 0) return;
+      const geo = new THREE.BoxGeometry(
+        width,
+        C.POLICE_STATION_FLOOR_THICKNESS,
+        depth
+      );
+      addToDispose(geo);
+      const segment = createMesh(geo, materials.floorMat, {
+        position: [centerX, centerY, centerZ],
         cloneMaterial: false,
       });
-      addToStation(floor);
+      addToStation(segment);
+    };
+
+    for (let i = 0; i < C.POLICE_STATION_FLOOR_COUNT; i += 1) {
+      const y = i * floorHeight + C.POLICE_STATION_FLOOR_THICKNESS / 2;
+      if (i === FLOOR_LEVEL.LEVEL_0) {
+        const openingWidth =
+          C.POLICE_STATION_BASEMENT_STAIR_WIDTH +
+          C.POLICE_STATION_BASEMENT_OPENING_MARGIN;
+        const openingDepth =
+          C.POLICE_STATION_BASEMENT_STAIR_DEPTH +
+          C.POLICE_STATION_BASEMENT_OPENING_MARGIN;
+        const openingMinX =
+          C.POLICE_STATION_BASEMENT_STAIR_CENTER_X - openingWidth / 2;
+        const openingMaxX =
+          C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + openingWidth / 2;
+        const openingMinZ =
+          C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z - openingDepth / 2;
+        const openingMaxZ =
+          C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z + openingDepth / 2;
+
+        const leftWidth = openingMinX + halfW;
+        const rightWidth = halfW - openingMaxX;
+        const frontDepth = openingMinZ + halfD;
+        const backDepth = halfD - openingMaxZ;
+        const openingCenterX = (openingMinX + openingMaxX) / 2;
+
+        addFloorSegment(
+          leftWidth,
+          C.POLICE_STATION_DEPTH,
+          -halfW + leftWidth / 2,
+          0,
+          y
+        );
+        addFloorSegment(
+          rightWidth,
+          C.POLICE_STATION_DEPTH,
+          openingMaxX + rightWidth / 2,
+          0,
+          y
+        );
+        addFloorSegment(
+          openingMaxX - openingMinX,
+          frontDepth,
+          openingCenterX,
+          -halfD + frontDepth / 2,
+          y
+        );
+        addFloorSegment(
+          openingMaxX - openingMinX,
+          backDepth,
+          openingCenterX,
+          openingMaxZ + backDepth / 2,
+          y
+        );
+      } else {
+        const floorGeo = new THREE.BoxGeometry(
+          C.POLICE_STATION_WIDTH,
+          C.POLICE_STATION_FLOOR_THICKNESS,
+          C.POLICE_STATION_DEPTH
+        );
+        addToDispose(floorGeo);
+        const floor = createMesh(floorGeo, materials.floorMat, {
+          position: [0, y, 0],
+          cloneMaterial: false,
+        });
+        addToStation(floor);
+      }
     }
     const roofGeo = new THREE.BoxGeometry(
       C.POLICE_STATION_WIDTH,
@@ -947,6 +1018,344 @@ export function usePoliceStation(
         addToStation(step);
       }
     }
+  };
+
+  const buildBasement = () => {
+    const basementDrop = C.POLICE_STATION_BASEMENT_DEPTH;
+    const basementFloorTop = -basementDrop;
+    const basementFloorY =
+      basementFloorTop - C.POLICE_STATION_FLOOR_THICKNESS / 2;
+    const stairWidth = C.POLICE_STATION_BASEMENT_STAIR_WIDTH;
+    const stairDepth = C.POLICE_STATION_BASEMENT_STAIR_DEPTH;
+    const stepCount = C.POLICE_STATION_BASEMENT_STAIR_STEP_COUNT;
+    const stepHeight = basementDrop / stepCount;
+    const stepDepth = stairDepth / stepCount;
+    const baseX = C.POLICE_STATION_BASEMENT_STAIR_CENTER_X;
+    const stairStartZ =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z + stairDepth / 2;
+    const stairBottomZ = stairStartZ - stairDepth;
+    const stepGeo = new THREE.BoxGeometry(stairWidth, stepHeight, stepDepth);
+    addToDispose(stepGeo);
+
+    for (let i = 0; i < stepCount; i += 1) {
+      const step = createMesh(stepGeo, materials.trimMat, {
+        position: [
+          baseX,
+          -stepHeight / 2 - stepHeight * i,
+          stairStartZ - stepDepth / 2 - stepDepth * i,
+        ],
+        cloneMaterial: false,
+      });
+      addToStation(step);
+    }
+
+    const stairWallHeight = basementDrop + 0.6;
+    const stairWallGeo = new THREE.BoxGeometry(
+      wallThickness,
+      stairWallHeight,
+      stairDepth
+    );
+    addToDispose(stairWallGeo);
+    const stairWallCenterY = -stairWallHeight / 2;
+    const stairCenterZ = C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z;
+    const stairLeftX = baseX - stairWidth / 2 - wallThickness / 2;
+    const stairRightX = baseX + stairWidth / 2 + wallThickness / 2;
+    const stairLeftWall = createMesh(stairWallGeo, materials.wallMat, {
+      position: [stairLeftX, stairWallCenterY, stairCenterZ],
+      cloneMaterial: false,
+    });
+    const stairRightWall = createMesh(stairWallGeo, materials.wallMat, {
+      position: [stairRightX, stairWallCenterY, stairCenterZ],
+      cloneMaterial: false,
+    });
+    addToStation(stairLeftWall, stairRightWall);
+    addWallColliderLine(
+      stairLeftX,
+      stairBottomZ,
+      stairLeftX,
+      stairStartZ,
+      -basementDrop,
+      0
+    );
+    addWallColliderLine(
+      stairRightX,
+      stairBottomZ,
+      stairRightX,
+      stairStartZ,
+      -basementDrop,
+      0
+    );
+
+    const corridorWidth = C.POLICE_STATION_BASEMENT_CORRIDOR_WIDTH;
+    const corridorHeight = C.POLICE_STATION_BASEMENT_CORRIDOR_HEIGHT;
+    const corridorLength = C.POLICE_STATION_BASEMENT_CORRIDOR_LENGTH;
+    const secondLength = C.POLICE_STATION_BASEMENT_SECOND_CORRIDOR_LENGTH;
+    const turnLength = C.POLICE_STATION_BASEMENT_TURN_LENGTH;
+    const turnDir = Math.sign(C.POLICE_STATION_BASEMENT_TURN_DIRECTION) || 1;
+    const corridorNearZ = stairBottomZ - C.POLICE_STATION_BASEMENT_CORRIDOR_GAP;
+    const corridorFarZ = corridorNearZ - corridorLength;
+    const corridor2NearZ = corridorFarZ - corridorWidth;
+    const corridor2FarZ = corridor2NearZ - secondLength;
+    const corridor2CenterZ = (corridor2NearZ + corridor2FarZ) / 2;
+    const corridor1CenterZ = (corridorNearZ + corridorFarZ) / 2;
+    const turnCenterZ = corridorFarZ - corridorWidth / 2;
+    const corridor1CenterX = baseX;
+    const corridor2CenterX = baseX + turnDir * turnLength;
+    const turnCenterX = baseX + (turnLength / 2) * turnDir;
+    const turnSpan = turnLength + corridorWidth;
+
+    const addFloor = (
+      width: number,
+      depth: number,
+      centerX: number,
+      centerZ: number
+    ) => {
+      const geo = new THREE.BoxGeometry(
+        width,
+        C.POLICE_STATION_FLOOR_THICKNESS,
+        depth
+      );
+      addToDispose(geo);
+      const floor = createMesh(geo, materials.floorMat, {
+        position: [centerX, basementFloorY, centerZ],
+        cloneMaterial: false,
+      });
+      addToStation(floor);
+    };
+    const addCeiling = (
+      width: number,
+      depth: number,
+      centerX: number,
+      centerZ: number
+    ) => {
+      const geo = new THREE.BoxGeometry(width, wallThickness, depth);
+      addToDispose(geo);
+      const ceiling = createMesh(geo, materials.trimMat, {
+        position: [
+          centerX,
+          basementFloorTop + corridorHeight + wallThickness / 2,
+          centerZ,
+        ],
+        cloneMaterial: false,
+      });
+      addToStation(ceiling);
+    };
+
+    addFloor(corridorWidth, corridorLength, corridor1CenterX, corridor1CenterZ);
+    addFloor(turnSpan, corridorWidth, turnCenterX, turnCenterZ);
+    addFloor(
+      corridorWidth,
+      secondLength,
+      corridor2CenterX,
+      corridor2CenterZ
+    );
+
+    addCeiling(
+      corridorWidth + wallThickness * 2,
+      corridorLength,
+      corridor1CenterX,
+      corridor1CenterZ
+    );
+    addCeiling(
+      turnSpan + wallThickness * 2,
+      corridorWidth,
+      turnCenterX,
+      turnCenterZ
+    );
+    addCeiling(
+      corridorWidth + wallThickness * 2,
+      secondLength,
+      corridor2CenterX,
+      corridor2CenterZ
+    );
+
+    const corridorWallY = basementFloorTop + corridorHeight / 2;
+    const corridor1LeftX =
+      corridor1CenterX - corridorWidth / 2 - wallThickness / 2;
+    const corridor1RightX =
+      corridor1CenterX + corridorWidth / 2 + wallThickness / 2;
+    const turnSideX = turnDir > 0 ? corridor1RightX : corridor1LeftX;
+    const oppositeSideX = turnDir > 0 ? corridor1LeftX : corridor1RightX;
+    const corridor1WallGeo = new THREE.BoxGeometry(
+      wallThickness,
+      corridorHeight,
+      corridorLength
+    );
+    addToDispose(corridor1WallGeo);
+    const oppositeWall = createMesh(corridor1WallGeo, materials.wallMat, {
+      position: [oppositeSideX, corridorWallY, corridor1CenterZ],
+      cloneMaterial: false,
+    });
+    addToStation(oppositeWall);
+
+    const corridor1TurnWallLength = Math.max(0, corridorLength - corridorWidth);
+    if (corridor1TurnWallLength > 0) {
+      const corridor1TurnWallGeo = new THREE.BoxGeometry(
+        wallThickness,
+        corridorHeight,
+        corridor1TurnWallLength
+      );
+      addToDispose(corridor1TurnWallGeo);
+      const corridor1TurnWallCenterZ =
+        (corridorNearZ + (corridorFarZ - corridorWidth)) / 2;
+      const turnWall = createMesh(corridor1TurnWallGeo, materials.wallMat, {
+        position: [turnSideX, corridorWallY, corridor1TurnWallCenterZ],
+        cloneMaterial: false,
+      });
+      addToStation(turnWall);
+    }
+
+    const corridor2LeftX =
+      corridor2CenterX - corridorWidth / 2 - wallThickness / 2;
+    const corridor2RightX =
+      corridor2CenterX + corridorWidth / 2 + wallThickness / 2;
+    const corridor2WallGeo = new THREE.BoxGeometry(
+      wallThickness,
+      corridorHeight,
+      secondLength
+    );
+    addToDispose(corridor2WallGeo);
+    const corridor2LeftWall = createMesh(corridor2WallGeo, materials.wallMat, {
+      position: [corridor2LeftX, corridorWallY, corridor2CenterZ],
+      cloneMaterial: false,
+    });
+    const corridor2RightWall = createMesh(
+      corridor2WallGeo,
+      materials.wallMat,
+      {
+        position: [corridor2RightX, corridorWallY, corridor2CenterZ],
+        cloneMaterial: false,
+      }
+    );
+    addToStation(corridor2LeftWall, corridor2RightWall);
+
+    const turnWallZOuter = turnCenterZ - corridorWidth / 2 - wallThickness / 2;
+    const turnWallZInner = turnCenterZ + corridorWidth / 2 + wallThickness / 2;
+    const turnWallGeo = new THREE.BoxGeometry(
+      turnLength,
+      corridorHeight,
+      wallThickness
+    );
+    addToDispose(turnWallGeo);
+    const turnWallOffsetX = (corridorWidth / 2 + wallThickness / 2) * turnDir;
+    const turnOuterCenterX = turnCenterX - turnWallOffsetX;
+    const turnInnerCenterX = turnCenterX + turnWallOffsetX;
+    const turnOuterWall = createMesh(turnWallGeo, materials.wallMat, {
+      position: [turnOuterCenterX, corridorWallY, turnWallZOuter],
+      cloneMaterial: false,
+    });
+    const turnInnerWall = createMesh(turnWallGeo, materials.wallMat, {
+      position: [turnInnerCenterX, corridorWallY, turnWallZInner],
+      cloneMaterial: false,
+    });
+    addToStation(turnOuterWall, turnInnerWall);
+
+    const cornerCapGeo = new THREE.BoxGeometry(
+      wallThickness,
+      corridorHeight,
+      corridorWidth
+    );
+    addToDispose(cornerCapGeo);
+    const cornerCap = createMesh(cornerCapGeo, materials.wallMat, {
+      position: [oppositeSideX, corridorWallY, turnCenterZ],
+      cloneMaterial: false,
+    });
+    const corridor2OuterX = turnDir > 0 ? corridor2LeftX : corridor2RightX;
+    const corridor2InnerX = turnDir > 0 ? corridor2RightX : corridor2LeftX;
+    const cornerCap2 = createMesh(cornerCapGeo, materials.wallMat, {
+      position: [corridor2OuterX, corridorWallY, turnCenterZ],
+      cloneMaterial: false,
+    });
+    addToStation(cornerCap, cornerCap2);
+
+    const corridor2EndWallGeo = new THREE.BoxGeometry(
+      corridorWidth + wallThickness * 2,
+      corridorHeight,
+      wallThickness
+    );
+    addToDispose(corridor2EndWallGeo);
+    const corridor2EndWall = createMesh(
+      corridor2EndWallGeo,
+      materials.wallMat,
+      {
+        position: [
+          corridor2CenterX,
+          corridorWallY,
+          corridor2FarZ - wallThickness / 2,
+        ],
+        cloneMaterial: false,
+      }
+    );
+    addToStation(corridor2EndWall);
+
+    const wallMinY = basementFloorTop;
+    const wallMaxY = basementFloorTop + corridorHeight;
+    addWallColliderLine(
+      oppositeSideX,
+      corridorFarZ,
+      oppositeSideX,
+      corridorNearZ,
+      wallMinY,
+      wallMaxY
+    );
+    if (corridor1TurnWallLength > 0) {
+      addWallColliderLine(
+        turnSideX,
+        corridorFarZ - corridorWidth,
+        turnSideX,
+        corridorNearZ,
+        wallMinY,
+        wallMaxY
+      );
+    }
+    addWallColliderLine(
+      corridor2LeftX,
+      corridor2FarZ,
+      corridor2LeftX,
+      corridor2NearZ,
+      wallMinY,
+      wallMaxY
+    );
+    addWallColliderLine(
+      corridor2RightX,
+      corridor2FarZ,
+      corridor2RightX,
+      corridor2NearZ,
+      wallMinY,
+      wallMaxY
+    );
+    addWallColliderLine(
+      oppositeSideX,
+      turnWallZOuter,
+      corridor2OuterX,
+      turnWallZOuter,
+      wallMinY,
+      wallMaxY
+    );
+    addWallColliderLine(
+      turnSideX,
+      turnWallZInner,
+      corridor2InnerX,
+      turnWallZInner,
+      wallMinY,
+      wallMaxY
+    );
+    addWallColliderLine(
+      corridor2OuterX,
+      corridor2NearZ,
+      corridor2OuterX,
+      corridorFarZ,
+      wallMinY,
+      wallMaxY
+    );
+    addWallColliderLine(
+      corridor2CenterX - corridorWidth / 2,
+      corridor2FarZ,
+      corridor2CenterX + corridorWidth / 2,
+      corridor2FarZ,
+      wallMinY,
+      wallMaxY
+    );
   };
 
   const buildFurniture = () => {
@@ -1561,6 +1970,55 @@ export function usePoliceStation(
         lightPositions.push([x, y, z]);
       }
     }
+    const basementDrop = C.POLICE_STATION_BASEMENT_DEPTH;
+    const stairDepth = C.POLICE_STATION_BASEMENT_STAIR_DEPTH;
+    const corridorLength = C.POLICE_STATION_BASEMENT_CORRIDOR_LENGTH;
+    const secondLength = C.POLICE_STATION_BASEMENT_SECOND_CORRIDOR_LENGTH;
+    const corridorWidth = C.POLICE_STATION_BASEMENT_CORRIDOR_WIDTH;
+    const stairBaseZ =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z - stairDepth / 2;
+    const corridorNearZ = stairBaseZ - C.POLICE_STATION_BASEMENT_CORRIDOR_GAP;
+    const corridorFarZ = corridorNearZ - corridorLength;
+    const corridor2NearZ = corridorFarZ - corridorWidth;
+    const corridor2FarZ = corridor2NearZ - secondLength;
+    const corridor2CenterZ = (corridor2NearZ + corridor2FarZ) / 2;
+    const corridorCenterZ = (corridorFarZ + corridorNearZ) / 2;
+    const corridorLightCount = 4;
+    const corridorStep = corridorLength / corridorLightCount;
+    const corridorLightY =
+      -basementDrop + C.POLICE_STATION_BASEMENT_CORRIDOR_HEIGHT - 1.4;
+    for (let i = 0; i < corridorLightCount; i += 1) {
+      lightPositions.push([
+        C.POLICE_STATION_BASEMENT_STAIR_CENTER_X,
+        corridorLightY,
+        corridorCenterZ - corridorLength / 2 + corridorStep * (i + 0.5),
+      ]);
+    }
+    const turnLength = C.POLICE_STATION_BASEMENT_TURN_LENGTH;
+    const turnDir = Math.sign(C.POLICE_STATION_BASEMENT_TURN_DIRECTION) || 1;
+    const turnCenterX =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + (turnLength / 2) * turnDir;
+    const turnCenterZ = corridorFarZ - corridorWidth / 2;
+    const turnLightCount = 2;
+    for (let i = 0; i < turnLightCount; i += 1) {
+      lightPositions.push([
+        turnCenterX -
+          (turnLength / 2) * turnDir +
+          (i + 0.5) * (turnLength / turnLightCount) * turnDir,
+        corridorLightY,
+        turnCenterZ,
+      ]);
+    }
+    const corridor2LightCount = 4;
+    for (let i = 0; i < corridor2LightCount; i += 1) {
+      lightPositions.push([
+        C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + turnLength * turnDir,
+        corridorLightY,
+        corridor2CenterZ -
+          secondLength / 2 +
+          (i + 0.5) * (secondLength / corridor2LightCount),
+      ]);
+    }
     for (const [x, y, z] of lightPositions) {
       const light = new THREE.PointLight(
         C.POLICE_STATION_LIGHT_COLOR,
@@ -1637,6 +2095,7 @@ export function usePoliceStation(
   buildPerimeterColliders();
   buildPartitions();
   buildStairs();
+  buildBasement();
   buildFurniture();
   buildLights();
   buildSign();

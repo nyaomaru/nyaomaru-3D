@@ -8,3 +8,5 @@ export const CAMERA_FAR = 1000;
 // 0: default scene
 // 1: player avatar (toggle per camera to hide in first-person while keeping mirrors visible)
 export const PLAYER_LAYER = 1;
+// 2: player hands (shown in first-person only during punch)
+export const HAND_LAYER = 2;

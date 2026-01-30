@@ -164,11 +164,13 @@ export function useHouse(
 
   const dimensions: HouseDimensions = {
     wallY: C.HOUSE_WALL_HEIGHT / 2,
-    frontZ: C.HOUSE_DEPTH / 2 - C.HOUSE_WALL_THICKNESS / 2,
-    sideZ: -C.HOUSE_DEPTH / 2 + C.HOUSE_WALL_THICKNESS / 2,
+    frontZ: -C.HOUSE_DEPTH / 2 + C.HOUSE_WALL_THICKNESS / 2,
+    sideZ: C.HOUSE_DEPTH / 2 - C.HOUSE_WALL_THICKNESS / 2,
     sideX: C.HOUSE_WIDTH / 2 - C.HOUSE_WALL_THICKNESS / 2,
     segmentWidth: (C.HOUSE_WIDTH - C.HOUSE_DOOR_WIDTH) / 2,
   };
+  const doorWallZ = dimensions.sideZ;
+  const windowWallZ = dimensions.frontZ;
 
   const buildWallsAndRoof = () => {
     const buildWallSegment = (
@@ -193,14 +195,14 @@ export function useHouse(
       position: [
         -C.HOUSE_DOOR_WIDTH / 2 - dimensions.segmentWidth / 2,
         dimensions.wallY,
-        dimensions.frontZ,
+        doorWallZ,
       ],
     });
     const frontRight = createMesh(frontLeftGeo, materials.wallMat, {
       position: [
         C.HOUSE_DOOR_WIDTH / 2 + dimensions.segmentWidth / 2,
         dimensions.wallY,
-        dimensions.frontZ,
+        doorWallZ,
       ],
     });
 
@@ -216,13 +218,13 @@ export function useHouse(
         C.HOUSE_WIDTH,
         windowBottom,
         C.HOUSE_WALL_THICKNESS,
-        [0, windowBottom / 2, dimensions.sideZ]
+        [0, windowBottom / 2, windowWallZ]
       ),
       buildWallSegment(
         C.HOUSE_WIDTH,
         topStripHeight,
         C.HOUSE_WALL_THICKNESS,
-        [0, windowTop + topStripHeight / 2, dimensions.sideZ]
+        [0, windowTop + topStripHeight / 2, windowWallZ]
       ),
       buildWallSegment(
         backStripWidth,
@@ -231,7 +233,7 @@ export function useHouse(
         [
           -(C.WINDOW_WIDTH / 2 + backStripWidth / 2),
           windowCenterY,
-          dimensions.sideZ,
+          windowWallZ,
         ]
       ),
       buildWallSegment(
@@ -241,7 +243,7 @@ export function useHouse(
         [
           C.WINDOW_WIDTH / 2 + backStripWidth / 2,
           windowCenterY,
-          dimensions.sideZ,
+          windowWallZ,
         ]
       ),
     ];
@@ -375,7 +377,7 @@ export function useHouse(
       position: [
         0,
         windowY,
-        dimensions.sideZ - C.HOUSE_WALL_THICKNESS / 2 - tuning.windowInset,
+        windowWallZ - C.HOUSE_WALL_THICKNESS / 2 - tuning.windowInset,
       ],
     });
     addToHouse(leftWin, rightWin, backWin);
@@ -658,6 +660,7 @@ export function useHouse(
   const buildMirror = () => {
     const mirrorGeo = new THREE.PlaneGeometry(C.MIRROR_WIDTH, C.MIRROR_HEIGHT);
     addToDispose(mirrorGeo);
+    let mirrorFrame = 0;
     const mirror = new Reflector(mirrorGeo, {
       clipBias: tuning.mirrorClipBias,
       textureWidth: C.MIRROR_TEXTURE_SIZE,
@@ -682,6 +685,8 @@ export function useHouse(
       material: THREE.Material,
       group: THREE.Group
     ) {
+      mirrorFrame += 1;
+      if (mirrorFrame % 2 !== 0) return;
       const origMask = (cam as THREE.Camera & { layers: THREE.Layers }).layers
         .mask;
       (cam as THREE.Camera & { layers: THREE.Layers }).layers.enable(
@@ -713,7 +718,7 @@ export function useHouse(
       position: [C.HOUSE_DOOR_WIDTH / 2, C.HOUSE_DOOR_HEIGHT / 2, 0],
     });
     doorHinge.add(door);
-    doorHinge.position.set(-C.HOUSE_DOOR_WIDTH / 2, 0, dimensions.frontZ);
+    doorHinge.position.set(-C.HOUSE_DOOR_WIDTH / 2, 0, doorWallZ);
     house.add(doorHinge);
     return { doorHinge, door };
   };
@@ -752,13 +757,13 @@ export function useHouse(
     const frontLeftStart = -C.HOUSE_WIDTH / 2;
     const frontLeftEnd = -C.HOUSE_DOOR_WIDTH / 2 - spacing * 0.5;
     for (let x = frontLeftStart; x <= frontLeftEnd; x += spacing)
-      pushCol(x, dimensions.frontZ);
+      pushCol(x, doorWallZ);
     const frontRightStart = C.HOUSE_DOOR_WIDTH / 2 + spacing * 0.5;
     const frontRightEnd = C.HOUSE_WIDTH / 2;
     for (let x = frontRightStart; x <= frontRightEnd; x += spacing)
-      pushCol(x, dimensions.frontZ);
+      pushCol(x, doorWallZ);
     for (let x = -C.HOUSE_WIDTH / 2; x <= C.HOUSE_WIDTH / 2; x += spacing)
-      pushCol(x, dimensions.sideZ);
+      pushCol(x, windowWallZ);
     for (let z = -C.HOUSE_DEPTH / 2; z <= C.HOUSE_DEPTH / 2; z += spacing) {
       pushCol(-dimensions.sideX, z);
     }
@@ -794,7 +799,7 @@ export function useHouse(
 
     const doorCollider: Collider = {
       x: house.position.x,
-      z: house.position.z + dimensions.frontZ,
+      z: house.position.z + doorWallZ,
       r: C.HOUSE_DOOR_COLLIDER_RADIUS,
       maxBlockY: furnBlockMaxY,
     };
