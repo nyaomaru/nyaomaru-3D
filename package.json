@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vue-tsc -b && vite build",
+    "build:mcp": "vue-tsc -b && vite build --mode mcp",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@modelcontextprotocol/ext-apps": "^1.0.1",
     "three": "^0.180.0",
     "vue": "^3.5.22"
   },
@@ -20,11 +22,15 @@
     "is-kit": "^1.1.6",
     "typescript": "~5.9.3",
     "vite": "npm:rolldown-vite@7.1.14",
+    "vite-plugin-singlefile": "^2.0.0",
     "vue-tsc": "^3.1.0"
   },
   "pnpm": {
     "overrides": {
       "vite": "npm:rolldown-vite@7.1.14"
-    }
+    },
+    "onlyBuiltDependencies": [
+      "@modelcontextprotocol/ext-apps"
+    ]
   }
 }
