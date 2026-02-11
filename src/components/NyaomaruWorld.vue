@@ -32,6 +32,8 @@ let armLeftGroup: THREE.Group | null = null;
 let armRightGroup: THREE.Group | null = null;
 let leftFootGroup: THREE.Group | null = null;
 let rightFootGroup: THREE.Group | null = null;
+const armLeftBasePos = new THREE.Vector3();
+const armRightBasePos = new THREE.Vector3();
 
 // Punch state
 let isPunching = false;
@@ -64,12 +66,20 @@ let punchDidHit = false;
 // Bear (police station chief room)
 const bearAnchors: Array<{ anchor: THREE.Object3D; message: string }> = [];
 let activeBearAnchor: { anchor: THREE.Object3D; message: string } | null = null;
+let frogTarget: { anchor: THREE.Object3D; message: string } | null = null;
 let bearInteractRadius = 5.0;
 let bearTalkUntil = 0;
 const bearPromptVisible = ref(false);
 const bearBubbleVisible = ref(false);
 const bearBubbleText = ref('Hello');
 const bearBubbleStyle = ref<Record<string, string>>({});
+const houseWalkSurfaces: Array<{
+  centerX: number;
+  centerZ: number;
+  halfWidth: number;
+  halfDepth: number;
+  height: number;
+}> = [];
 
 // House
 let houseDoorHinge: THREE.Group | null = null;
@@ -88,6 +98,11 @@ let policeStationDoors: DoorState[] = [];
 
 // Camera mode
 const FIRST_PERSON_EYE_BACK_OFFSET = 0.05; // slight pull-back to avoid clipping
+const FIRST_PERSON_HAND_OFFSET_X = 0.25;
+const FIRST_PERSON_HAND_OFFSET_Y = -0.2;
+const FIRST_PERSON_HAND_OFFSET_Z = -0.45;
+const FIRST_PERSON_HAND_REST_X = -0.9;
+const FIRST_PERSON_HAND_REST_Z = 0.35;
 let firstPersonActive = false;
 
 /**
@@ -170,11 +185,109 @@ function isPlayerInsidePoliceStation(): boolean {
     C.POLICE_STATION_WIDTH / 2 - C.POLICE_STATION_WALL_THICKNESS * 0.5;
   const halfD =
     C.POLICE_STATION_DEPTH / 2 - C.POLICE_STATION_WALL_THICKNESS * 0.5;
-  if (localX <= -halfW || localX >= halfW || localZ <= -halfD || localZ >= halfD)
-    return false;
-  const maxY =
-    C.POLICE_STATION_FLOOR_COUNT * C.POLICE_STATION_FLOOR_HEIGHT;
-  return player.position.y >= 0 && player.position.y <= maxY;
+  if (
+    localX <= -halfW ||
+    localX >= halfW ||
+    localZ <= -halfD ||
+    localZ >= halfD
+  ) {
+    if (player.position.y > 0) return false;
+    const bounds = getBasementBounds(
+      C.PLAYER_RADIUS + C.POLICE_STATION_WALL_COLLIDER_RADIUS
+    );
+    const inStraight =
+      localX >= bounds.corridorMinX &&
+      localX <= bounds.corridorMaxX &&
+      localZ >= bounds.corridorMinZ &&
+      localZ <= bounds.corridorMaxZ;
+    const inTurn =
+      localX >= bounds.turnMinX &&
+      localX <= bounds.turnMaxX &&
+      localZ >= bounds.turnMinZ &&
+      localZ <= bounds.turnMaxZ;
+    const inSecond =
+      localX >= bounds.corridor2MinX &&
+      localX <= bounds.corridor2MaxX &&
+      localZ >= bounds.corridor2MinZ &&
+      localZ <= bounds.corridor2MaxZ;
+    if (!inStraight && !inTurn && !inSecond) return false;
+  }
+  const maxY = C.POLICE_STATION_FLOOR_COUNT * C.POLICE_STATION_FLOOR_HEIGHT;
+  const minY = -C.POLICE_STATION_BASEMENT_DEPTH;
+  return player.position.y >= minY && player.position.y <= maxY;
+}
+
+function isPointOnBasementStairs(px: number, pz: number): boolean {
+  const { x: stationX, z: stationZ } = getPoliceStationLocalXZ(px, pz);
+  const stairHalfW = C.POLICE_STATION_BASEMENT_STAIR_WIDTH / 2 + 0.4;
+  const stairHalfD = C.POLICE_STATION_BASEMENT_STAIR_DEPTH / 2 + 0.4;
+  const stairMinX = C.POLICE_STATION_BASEMENT_STAIR_CENTER_X - stairHalfW;
+  const stairMaxX = C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + stairHalfW;
+  const stairMinZ = C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z - stairHalfD;
+  const stairMaxZ = C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z + stairHalfD;
+  return (
+    stationX >= stairMinX &&
+    stationX <= stairMaxX &&
+    stationZ >= stairMinZ &&
+    stationZ <= stairMaxZ
+  );
+}
+
+function getBasementBounds(padding: number) {
+  const corridorWidth = C.POLICE_STATION_BASEMENT_CORRIDOR_WIDTH;
+  const corridorLength = C.POLICE_STATION_BASEMENT_CORRIDOR_LENGTH;
+  const secondLength = C.POLICE_STATION_BASEMENT_SECOND_CORRIDOR_LENGTH;
+  const stairBaseZ =
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z -
+    C.POLICE_STATION_BASEMENT_STAIR_DEPTH / 2;
+  const corridorNearZ = stairBaseZ - C.POLICE_STATION_BASEMENT_CORRIDOR_GAP;
+  const corridorFarZ = corridorNearZ - corridorLength;
+  const corridorCenterZ = (corridorFarZ + corridorNearZ) / 2;
+  const corridorMinX =
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X - corridorWidth / 2 - padding;
+  const corridorMaxX =
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + corridorWidth / 2 + padding;
+  const corridorMinZ = corridorCenterZ - corridorLength / 2 - padding;
+  const corridorMaxZ = corridorCenterZ + corridorLength / 2 + padding;
+  const turnLength = C.POLICE_STATION_BASEMENT_TURN_LENGTH;
+  const turnDir = Math.sign(C.POLICE_STATION_BASEMENT_TURN_DIRECTION) || 1;
+  const turnSpan = turnLength + corridorWidth;
+  const turnCenterX =
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + (turnLength / 2) * turnDir;
+  const turnMinX = Math.min(
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X,
+    turnCenterX - turnSpan / 2
+  ) - padding;
+  const turnMaxX = Math.max(
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X,
+    turnCenterX + turnSpan / 2
+  ) + padding;
+  const turnCenterZ = corridorFarZ - corridorWidth / 2;
+  const turnMinZ = turnCenterZ - corridorWidth / 2 - padding;
+  const turnMaxZ = turnCenterZ + corridorWidth / 2 + padding;
+  const corridor2CenterX =
+    C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + turnLength * turnDir;
+  const corridor2MinX = corridor2CenterX - corridorWidth / 2 - padding;
+  const corridor2MaxX = corridor2CenterX + corridorWidth / 2 + padding;
+  const corridor2NearZ = corridorFarZ - corridorWidth;
+  const corridor2FarZ = corridor2NearZ - secondLength;
+  const corridor2CenterZ = (corridor2NearZ + corridor2FarZ) / 2;
+  const corridor2MinZ = corridor2CenterZ - secondLength / 2 - padding;
+  const corridor2MaxZ = corridor2CenterZ + secondLength / 2 + padding;
+  return {
+    corridorMinX,
+    corridorMaxX,
+    corridorMinZ,
+    corridorMaxZ,
+    turnMinX,
+    turnMaxX,
+    turnMinZ,
+    turnMaxZ,
+    corridor2MinX,
+    corridor2MaxX,
+    corridor2MinZ,
+    corridor2MaxZ,
+  } as const;
 }
 
 function isPlayerOnRoof(): boolean {
@@ -192,8 +305,7 @@ function isPlayerOnRoof(): boolean {
   )
     return false;
   return (
-    player.position.y >=
-    C.HOUSE_ROOF_TOP_Y - C.COLLISION_VERTICAL_CLEARANCE
+    player.position.y >= C.HOUSE_ROOF_TOP_Y - C.COLLISION_VERTICAL_CLEARANCE
   );
 }
 
@@ -249,6 +361,7 @@ function xzDistanceSquared(x1: number, z1: number, x2: number, z2: number) {
  */
 function getGroundHeight(px: number, pz: number): number {
   let groundY = C.GROUND_Y;
+  const clearance = C.COLLISION_VERTICAL_CLEARANCE;
   // Step top region (world space rectangle)
   const stepCenterX = C.HOUSE_POSITION.x + C.HOUSE_STEP_LOCAL_X;
   const stepCenterZ = C.HOUSE_POSITION.z + C.HOUSE_STEP_LOCAL_Z;
@@ -261,6 +374,20 @@ function getGroundHeight(px: number, pz: number): number {
     pz <= stepCenterZ + halfStepD
   ) {
     groundY = Math.max(groundY, C.HOUSE_STEP_HEIGHT);
+  }
+  if (houseWalkSurfaces.length > 0 && isPlayerInsideHouse()) {
+    const { x: localX, z: localZ } = getHouseLocalXZ(px, pz);
+    for (const surface of houseWalkSurfaces) {
+      if (
+        localX >= surface.centerX - surface.halfWidth &&
+        localX <= surface.centerX + surface.halfWidth &&
+        localZ >= surface.centerZ - surface.halfDepth &&
+        localZ <= surface.centerZ + surface.halfDepth &&
+        player.position.y > surface.height - clearance
+      ) {
+        groundY = Math.max(groundY, surface.height);
+      }
+    }
   }
   // Roof top region (world space rectangle)
   const { x: localX, z: localZ } = getHouseLocalXZ(px, pz);
@@ -276,7 +403,7 @@ function getGroundHeight(px: number, pz: number): number {
     // above the wall height, to avoid warping upward while indoors.
     if (
       player.position.y >
-      C.HOUSE_WALL_HEIGHT - C.COLLISION_VERTICAL_CLEARANCE
+      C.HOUSE_WALL_HEIGHT - clearance
     ) {
       groundY = Math.max(groundY, C.HOUSE_ROOF_TOP_Y);
     }
@@ -291,7 +418,6 @@ function getGroundHeight(px: number, pz: number): number {
     stationZ > -stationHalfD &&
     stationZ < stationHalfD
   ) {
-    const clearance = C.COLLISION_VERTICAL_CLEARANCE;
     const stairStepHeight =
       C.POLICE_STATION_FLOOR_HEIGHT / C.POLICE_STATION_STAIR_STEP_COUNT;
     for (let floor = 1; floor < C.POLICE_STATION_FLOOR_COUNT; floor += 1) {
@@ -339,6 +465,72 @@ function getGroundHeight(px: number, pz: number): number {
       const baseY = C.POLICE_STATION_FLOOR_HEIGHT * flightIndex;
       groundY = Math.max(groundY, baseY + (stepIndex + 1) * stepHeight);
     }
+
+    const basementStairHalfW =
+      C.POLICE_STATION_BASEMENT_STAIR_WIDTH / 2 + 0.4;
+    const basementStairHalfD =
+      C.POLICE_STATION_BASEMENT_STAIR_DEPTH / 2 + 0.4;
+    const basementStairMinX =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_X - basementStairHalfW;
+    const basementStairMaxX =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_X + basementStairHalfW;
+    const basementStairMinZ =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z - basementStairHalfD;
+    const basementStairMaxZ =
+      C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z + basementStairHalfD;
+    if (
+      stationX >= basementStairMinX &&
+      stationX <= basementStairMaxX &&
+      stationZ >= basementStairMinZ &&
+      stationZ <= basementStairMaxZ
+    ) {
+      const stepCount = C.POLICE_STATION_BASEMENT_STAIR_STEP_COUNT;
+      const stepDepth = C.POLICE_STATION_BASEMENT_STAIR_DEPTH / stepCount;
+      const stairStartZ =
+        C.POLICE_STATION_BASEMENT_STAIR_CENTER_Z +
+        C.POLICE_STATION_BASEMENT_STAIR_DEPTH / 2;
+      const along = stairStartZ - stationZ;
+      const stepIndex = Math.min(
+        stepCount - 1,
+        Math.max(0, Math.floor(along / stepDepth))
+      );
+      const stepHeight = C.POLICE_STATION_BASEMENT_DEPTH / stepCount;
+      groundY = -stepHeight * stepIndex;
+    }
+
+  }
+  const basementBounds = getBasementBounds(
+    C.PLAYER_RADIUS + C.POLICE_STATION_WALL_COLLIDER_RADIUS
+  );
+  if (
+    player.position.y <= C.GROUND_Y + clearance &&
+    stationX >= basementBounds.corridorMinX &&
+    stationX <= basementBounds.corridorMaxX &&
+    stationZ >= basementBounds.corridorMinZ &&
+    stationZ <= basementBounds.corridorMaxZ
+  ) {
+    const basementFloorY = -C.POLICE_STATION_BASEMENT_DEPTH;
+    groundY = Math.min(groundY, basementFloorY);
+  }
+  if (
+    player.position.y <= C.GROUND_Y + clearance &&
+    stationX >= basementBounds.turnMinX &&
+    stationX <= basementBounds.turnMaxX &&
+    stationZ >= basementBounds.turnMinZ &&
+    stationZ <= basementBounds.turnMaxZ
+  ) {
+    const basementFloorY = -C.POLICE_STATION_BASEMENT_DEPTH;
+    groundY = Math.min(groundY, basementFloorY);
+  }
+  if (
+    player.position.y <= C.GROUND_Y + clearance &&
+    stationX >= basementBounds.corridor2MinX &&
+    stationX <= basementBounds.corridor2MaxX &&
+    stationZ >= basementBounds.corridor2MinZ &&
+    stationZ <= basementBounds.corridor2MaxZ
+  ) {
+    const basementFloorY = -C.POLICE_STATION_BASEMENT_DEPTH;
+    groundY = Math.min(groundY, basementFloorY);
   }
   return groundY;
 }
@@ -470,6 +662,25 @@ function buildHouse() {
   houseDoorOpen = false;
   colliders.push(...h.wallColliders);
   if (houseDoorCollider) colliders.push(houseDoorCollider);
+  houseWalkSurfaces.length = 0;
+  const walkSurfaces =
+    (
+      h as {
+        walkSurfaces?: Array<{
+          centerX: number;
+          centerZ: number;
+          halfWidth: number;
+          halfDepth: number;
+          height: number;
+        }>;
+      }
+    ).walkSurfaces ?? [];
+  houseWalkSurfaces.push(...walkSurfaces);
+  const frogAnchor =
+    (h as { frogAnchor?: THREE.Object3D | null }).frogAnchor ?? null;
+  frogTarget = frogAnchor
+    ? { anchor: frogAnchor, message: "I'm a pet of you" }
+    : null;
 }
 
 function buildPoliceStation() {
@@ -505,6 +716,8 @@ function buildPlayer() {
   armRightGroup = armRight;
   leftFootGroup = leftFoot;
   rightFootGroup = rightFoot;
+  if (armLeftGroup) armLeftBasePos.copy(armLeftGroup.position);
+  if (armRightGroup) armRightBasePos.copy(armRightGroup.position);
   lookAtOffset.copy(lookAt);
 }
 
@@ -574,6 +787,13 @@ function updatePlayer(deltaSeconds: number) {
     verticalVelocity = 0;
     isGrounded = true;
     airMoveVec.set(0, 0, 0);
+  } else if (isPointOnBasementStairs(player.position.x, player.position.z)) {
+    if (player.position.y > groundY) {
+      player.position.y = groundY;
+      verticalVelocity = 0;
+      isGrounded = true;
+      airMoveVec.set(0, 0, 0);
+    }
   }
 
   const radialDistance = Math.hypot(player.position.x, player.position.z);
@@ -629,6 +849,40 @@ function updatePlayer(deltaSeconds: number) {
     }
   }
 
+  const inFirstPerson =
+    (isPlayerInsideHouse() && !isPlayerOnRoof()) ||
+    isPlayerInsidePoliceStation();
+  if (armLeftGroup) {
+    if (inFirstPerson) {
+      armLeftGroup.position.set(
+        armLeftBasePos.x - FIRST_PERSON_HAND_OFFSET_X,
+        armLeftBasePos.y + FIRST_PERSON_HAND_OFFSET_Y,
+        armLeftBasePos.z + FIRST_PERSON_HAND_OFFSET_Z
+      );
+      if (!isPunching) {
+        armLeftGroup.rotation.x = FIRST_PERSON_HAND_REST_X;
+        armLeftGroup.rotation.z = FIRST_PERSON_HAND_REST_Z;
+      }
+    } else {
+      armLeftGroup.position.copy(armLeftBasePos);
+    }
+  }
+  if (armRightGroup) {
+    if (inFirstPerson) {
+      armRightGroup.position.set(
+        armRightBasePos.x + FIRST_PERSON_HAND_OFFSET_X,
+        armRightBasePos.y + FIRST_PERSON_HAND_OFFSET_Y,
+        armRightBasePos.z + FIRST_PERSON_HAND_OFFSET_Z
+      );
+      if (!isPunching) {
+        armRightGroup.rotation.x = FIRST_PERSON_HAND_REST_X;
+        armRightGroup.rotation.z = -FIRST_PERSON_HAND_REST_Z;
+      }
+    } else {
+      armRightGroup.position.copy(armRightBasePos);
+    }
+  }
+
   // Feet swing (optional) — keep moving during punch
   if (C.ENABLE_LEG_SWING) {
     const moving = Math.abs(forward) > C.MOVING_THRESHOLD;
@@ -656,6 +910,7 @@ function updateCamera() {
     setFirstPersonActive(true);
     // Hide player layer for main camera in first-person
     camera.layers.disable(C.PLAYER_LAYER);
+    camera.layers.enable(C.HAND_LAYER);
     const dir = tmpVecB
       .set(0, 0, -1)
       .applyAxisAngle(AXIS_X, pitch)
@@ -675,6 +930,7 @@ function updateCamera() {
   setFirstPersonActive(false);
   // Show player layer for main camera in third-person
   camera.layers.enable(C.PLAYER_LAYER);
+  camera.layers.enable(C.HAND_LAYER);
   const distance = C.CAMERA_DISTANCE;
   const fwd = setForwardFromYaw(tmpVecB, playerYaw);
   const horizontal = distance * Math.cos(pitch);
@@ -687,11 +943,15 @@ function updateCamera() {
   camera.lookAt(target);
 }
 
-function getNearbyBearAnchor(): { anchor: THREE.Object3D; message: string } | null {
-  if (bearAnchors.length === 0) return null;
+function getNearbyBearAnchor(): {
+  anchor: THREE.Object3D;
+  message: string;
+} | null {
+  const candidates = frogTarget ? [...bearAnchors, frogTarget] : bearAnchors;
+  if (candidates.length === 0) return null;
   let nearest: { anchor: THREE.Object3D; message: string } | null = null;
   let nearestDist2 = Infinity;
-  for (const entry of bearAnchors) {
+  for (const entry of candidates) {
     entry.anchor.getWorldPosition(tmpVecD);
     const dist2 = xzDistanceSquared(
       player.position.x,
@@ -818,7 +1078,8 @@ function toggleDoorIfHit(door: DoorState, fist: THREE.Vector3) {
   }
   const pdx = player.position.x - door.collider.x;
   const pdz = player.position.z - door.collider.z;
-  const pr2 = (door.collider.r + C.PLAYER_RADIUS) * (door.collider.r + C.PLAYER_RADIUS);
+  const pr2 =
+    (door.collider.r + C.PLAYER_RADIUS) * (door.collider.r + C.PLAYER_RADIUS);
   if (pdx * pdx + pdz * pdz <= pr2) return false;
   door.hinge.rotation.y = door.closedRotation;
   door.open = false;
@@ -1120,6 +1381,30 @@ function onMouseMove(e: MouseEvent) {
 function willCollide(nextX: number, nextZ: number) {
   // Allow passing over small/big trees if jumping above their top
   const clearance = C.COLLISION_VERTICAL_CLEARANCE;
+  const isUnderground = player.position.y < -clearance;
+  if (isUnderground) {
+    const bounds = getBasementBounds(-C.PLAYER_RADIUS);
+    const { x: localX, z: localZ } = getPoliceStationLocalXZ(nextX, nextZ);
+    const inStraight =
+      localX >= bounds.corridorMinX &&
+      localX <= bounds.corridorMaxX &&
+      localZ >= bounds.corridorMinZ &&
+      localZ <= bounds.corridorMaxZ;
+    const inTurn =
+      localX >= bounds.turnMinX &&
+      localX <= bounds.turnMaxX &&
+      localZ >= bounds.turnMinZ &&
+      localZ <= bounds.turnMaxZ;
+    const inSecond =
+      localX >= bounds.corridor2MinX &&
+      localX <= bounds.corridor2MaxX &&
+      localZ >= bounds.corridor2MinZ &&
+      localZ <= bounds.corridor2MaxZ;
+    const onStairs = isPointOnBasementStairs(nextX, nextZ);
+    if (!inStraight && !inTurn && !inSecond && !onStairs) return true;
+    return false;
+  }
+
   for (const tree of trees) {
     if (
       xzDistanceSquared(nextX, nextZ, tree.x, tree.z) <
@@ -1178,6 +1463,7 @@ onMounted(() => {
   // Start with showing player (third-person default outside)
   camera.layers.enable(0);
   camera.layers.enable(C.PLAYER_LAYER);
+  camera.layers.enable(C.HAND_LAYER);
 
   renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(
@@ -1193,6 +1479,8 @@ onMounted(() => {
   buildPlayer();
   // Put the avatar on a dedicated layer so we can hide it in first-person
   setLayersRecursive(player, C.PLAYER_LAYER);
+  if (armLeftGroup) setLayersRecursive(armLeftGroup, C.HAND_LAYER);
+  if (armRightGroup) setLayersRecursive(armRightGroup, C.HAND_LAYER);
   scene.add(player);
 
   window.addEventListener('resize', handleResize);
@@ -1227,10 +1515,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="world-root">
-    <div
-      ref="container"
-      class="world-canvas"
-    ></div>
+    <div ref="container" class="world-canvas"></div>
     <div
       v-if="bearBubbleVisible"
       class="speech-bubble"
@@ -1238,10 +1523,7 @@ onBeforeUnmount(() => {
     >
       {{ bearBubbleText }}
     </div>
-    <div
-      v-if="bearPromptVisible"
-      class="talk-prompt"
-    >
+    <div v-if="bearPromptVisible" class="talk-prompt">
       <span class="talk-key">x</span>
       <span class="talk-sep">:</span>
       <span class="talk-text">talk</span>
@@ -1323,8 +1605,7 @@ onBeforeUnmount(() => {
   text-align: center;
   background: rgba(32, 28, 22, 0.8);
   border: 1px solid rgba(247, 231, 194, 0.6);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 2px 6px rgba(0, 0, 0, 0.35);
 }
 
@@ -1347,8 +1628,7 @@ onBeforeUnmount(() => {
   color: #2c1b10;
   font-size: 13px;
   letter-spacing: 0.2px;
-  box-shadow:
-    0 8px 16px rgba(0, 0, 0, 0.25),
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.25),
     inset 0 1px 0 rgba(255, 255, 255, 0.5);
   pointer-events: none;
   transition: opacity 0.2s ease;

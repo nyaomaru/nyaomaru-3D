@@ -17,7 +17,7 @@ export const HOUSE_DOOR_THICKNESS = 0.18;
 export const HOUSE_DOOR_OPEN_ANGLE = 1.45; // ~83 degrees
 
 // Collision sampling along walls
-export const HOUSE_WALL_COLLIDER_SPACING = 0.8;
+export const HOUSE_WALL_COLLIDER_SPACING = 1.2;
 export const HOUSE_WALL_COLLIDER_RADIUS = 0.45;
 export const HOUSE_DOOR_COLLIDER_RADIUS = 1.4; // easier to interact/open
 
@@ -89,4 +89,4 @@ export const MIRROR_HEIGHT = 1.4;
 export const MIRROR_Y = 1.2; // center height from floor
 export const MIRROR_COLOR = 0x777777; // slight tint for reflector
 export const MIRROR_INSET = 0.02; // push off the wall towards interior
-export const MIRROR_TEXTURE_SIZE = 1024; // square render target size
+export const MIRROR_TEXTURE_SIZE = 512; // square render target size
